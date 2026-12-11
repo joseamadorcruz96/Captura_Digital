@@ -52,7 +52,9 @@ fun DatosPersonalesStepScreen(
     duplicateProspecto: Prospecto? = null,
     onScanCedulaClick: () -> Unit = {},
     onVerFichaDuplicada: () -> Unit = {},
-    onCargarDuplicadoParaActualizar: () -> Unit = {}
+    onCargarDuplicadoParaActualizar: () -> Unit = {},
+    isKioscoMode: Boolean = false,
+    kioscoDuplicateDetected: Boolean = false
 ) {
     DuocCard(
         modifier = modifier.fillMaxWidth(),
@@ -60,7 +62,7 @@ fun DatosPersonalesStepScreen(
         elevation = 2.dp
     ) {
         Text(
-            text = "2. Datos Personales",
+            text = if (isKioscoMode) "2. Tus Datos Personales" else "2. Datos Personales",
             style = MaterialTheme.typography.titleMedium,
             fontWeight = FontWeight.Bold,
             color = MaterialTheme.colorScheme.primary
@@ -72,7 +74,10 @@ fun DatosPersonalesStepScreen(
             shape = RoundedCornerShape(12.dp),
             modifier = Modifier.fillMaxWidth()
         ) {
-            Text("Escanear Cédula / QR", fontWeight = FontWeight.Bold)
+            Text(
+                text = if (isKioscoMode) "Escanear tu Cédula / QR (Opcional)" else "Escanear Cédula / QR",
+                fontWeight = FontWeight.Bold
+            )
         }
 
         if (scannerFeedbackMessage != null) {
@@ -90,13 +95,28 @@ fun DatosPersonalesStepScreen(
         DuocTextField(
             value = rut,
             onValueChange = onRutChange,
-            label = "RUT del postulante",
+            label = if (isKioscoMode) "Tu RUT" else "RUT del postulante",
             placeholder = "12.345.678-5",
             isError = rutError != null,
             errorMessage = rutError
         )
 
-        if (duplicateProspecto != null) {
+        if (isKioscoMode && kioscoDuplicateDetected) {
+            Spacer(Modifier.height(8.dp))
+            Surface(
+                shape = RoundedCornerShape(12.dp),
+                color = MaterialTheme.colorScheme.secondaryContainer.copy(alpha = 0.7f),
+                modifier = Modifier.fillMaxWidth()
+            ) {
+                Text(
+                    text = "Ya tenemos un registro previo con tu RUT. Puedes continuar para registrar tus intereses actuales o pedir ayuda a un captador del stand.",
+                    style = MaterialTheme.typography.bodySmall,
+                    color = MaterialTheme.colorScheme.onSecondaryContainer,
+                    fontWeight = FontWeight.Medium,
+                    modifier = Modifier.padding(12.dp)
+                )
+            }
+        } else if (!isKioscoMode && duplicateProspecto != null) {
             Spacer(Modifier.height(8.dp))
             DuplicateRutAlertCard(
                 prospecto = duplicateProspecto,

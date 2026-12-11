@@ -50,6 +50,8 @@ import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.input.pointer.PointerEventPass
+import androidx.compose.ui.input.pointer.pointerInput
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.tooling.preview.Preview
@@ -288,64 +290,92 @@ fun StepFormScreen(
     onEmpezarNuevoBorrador: () -> Unit = {},
     onDescartarBorrador: () -> Unit = {},
     onGuardarBorrador: () -> Unit = {},
-    onCerrarDialogoBorrador: () -> Unit = {}
+    onCerrarDialogoBorrador: () -> Unit = {},
+    onUserInteraction: () -> Unit = {}
 ) {
-    Column(
-        modifier = Modifier
+    val rootModifier = if (uiState.isKioscoMode) {
+        Modifier
             .fillMaxSize()
             .background(MaterialTheme.colorScheme.background)
-    ) {
-        DuocHeader(
-            title = if (uiState.isUpdatingExisting) "Actualizar Prospecto" else "Cupón de Admisión",
-            subtitle = if (uiState.isExpressMode) {
-                "Modo Express (Fast-Track) • Duoc UC"
-            } else {
-                "Captura digital por etapas • Duoc UC"
-            },
-            onBack = onBack,
-            trailingAction = {
-                TextButton(
-                    onClick = onGuardarBorrador,
-                    contentPadding = PaddingValues(horizontal = 8.dp, vertical = 2.dp)
-                ) {
-                    Text(
-                        text = "Guardar borrador",
-                        color = DuocAmarillo,
-                        fontWeight = FontWeight.Bold
-                    )
+            .pointerInput(Unit) {
+                awaitPointerEventScope {
+                    while (true) {
+                        awaitPointerEvent(PointerEventPass.Initial)
+                        onUserInteraction()
+                    }
                 }
             }
-        )
+    } else {
+        Modifier
+            .fillMaxSize()
+            .background(MaterialTheme.colorScheme.background)
+    }
 
-        // Selector rápido Completo (6 pasos) vs Express (Fast-Track)
-        Row(
-            modifier = Modifier
-                .fillMaxWidth()
-                .padding(horizontal = 16.dp, vertical = 8.dp),
-            horizontalArrangement = Arrangement.spacedBy(8.dp),
-            verticalAlignment = Alignment.CenterVertically
-        ) {
-            FilterChip(
-                selected = !uiState.isExpressMode,
-                onClick = { onToggleExpressMode(false) },
-                label = { Text("Modo Completo (6 pasos)") },
-                colors = FilterChipDefaults.filterChipColors(
-                    selectedContainerColor = MaterialTheme.colorScheme.primary,
-                    selectedLabelColor = MaterialTheme.colorScheme.onPrimary
-                )
+    Column(modifier = rootModifier) {
+        if (uiState.isKioscoMode) {
+            DuocHeader(
+                title = "Auto-registro Duoc UC",
+                subtitle = "Completa tus datos en 6 pasos",
+                onBack = onBack,
+                backText = "✕ Cancelar",
+                showConnectivityStatus = false,
+                trailingAction = null
             )
-            FilterChip(
-                selected = uiState.isExpressMode,
-                onClick = { onToggleExpressMode(true) },
-                label = { Text("Express (Fast-Track)") },
-                colors = FilterChipDefaults.filterChipColors(
-                    selectedContainerColor = DuocAmarillo,
-                    selectedLabelColor = DuocAzul
-                )
+        } else {
+            DuocHeader(
+                title = if (uiState.isUpdatingExisting) "Actualizar Prospecto" else "Cupón de Admisión",
+                subtitle = if (uiState.isExpressMode) {
+                    "Modo Express (Fast-Track) • Duoc UC"
+                } else {
+                    "Captura digital por etapas • Duoc UC"
+                },
+                onBack = onBack,
+                trailingAction = {
+                    TextButton(
+                        onClick = onGuardarBorrador,
+                        contentPadding = PaddingValues(horizontal = 8.dp, vertical = 2.dp)
+                    ) {
+                        Text(
+                            text = "Guardar borrador",
+                            color = DuocAmarillo,
+                            fontWeight = FontWeight.Bold
+                        )
+                    }
+                }
             )
         }
 
-        if (!uiState.isExpressMode) {
+        // Selector rápido Completo (6 pasos) vs Express (Fast-Track): oculto en Modo Kiosco
+        if (!uiState.isKioscoMode) {
+            Row(
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .padding(horizontal = 16.dp, vertical = 8.dp),
+                horizontalArrangement = Arrangement.spacedBy(8.dp),
+                verticalAlignment = Alignment.CenterVertically
+            ) {
+                FilterChip(
+                    selected = !uiState.isExpressMode,
+                    onClick = { onToggleExpressMode(false) },
+                    label = { Text("Modo Completo (6 pasos)") },
+                    colors = FilterChipDefaults.filterChipColors(
+                        selectedContainerColor = MaterialTheme.colorScheme.primary,
+                        selectedLabelColor = MaterialTheme.colorScheme.onPrimary
+                    )
+                )
+                FilterChip(
+                    selected = uiState.isExpressMode,
+                    onClick = { onToggleExpressMode(true) },
+                    label = { Text("Express (Fast-Track)") },
+                    colors = FilterChipDefaults.filterChipColors(
+                        selectedContainerColor = DuocAmarillo,
+                        selectedLabelColor = DuocAzul
+                    )
+                )
+            }
+        }
+
+        if (!uiState.isExpressMode || uiState.isKioscoMode) {
             StepProgressBar(
                 currentStep = uiState.currentStep,
                 stepStatuses = uiState.stepStatuses,
@@ -361,7 +391,7 @@ fun StepFormScreen(
                 .padding(horizontal = 16.dp, vertical = 8.dp),
             verticalArrangement = Arrangement.spacedBy(12.dp)
         ) {
-            if (uiState.isUpdatingExisting) {
+            if (uiState.isUpdatingExisting && !uiState.isKioscoMode) {
                 Surface(
                     shape = RoundedCornerShape(12.dp),
                     color = MaterialTheme.colorScheme.secondaryContainer,
@@ -392,7 +422,7 @@ fun StepFormScreen(
                 }
             }
 
-            if (uiState.isExpressMode) {
+            if (uiState.isExpressMode && !uiState.isKioscoMode) {
                 ExpressCaptureForm(
                     uiState = uiState,
                     onConsentimientoChange = onConsentimientoChange,
@@ -424,7 +454,8 @@ fun StepFormScreen(
                             firmaDigitalBase64 = uiState.firmaDigitalBase64,
                             firmaTimestampEpoch = uiState.firmaTimestampEpoch,
                             firmaError = uiState.firmaError,
-                            onFirmaChange = onFirmaChange
+                            onFirmaChange = onFirmaChange,
+                            isKioscoMode = uiState.isKioscoMode
                         )
 
                         FormStep.DATOS_PERSONALES -> DatosPersonalesStepScreen(
@@ -445,7 +476,9 @@ fun StepFormScreen(
                             duplicateProspecto = uiState.duplicateProspecto,
                             onScanCedulaClick = onScanCedulaClick,
                             onVerFichaDuplicada = onVerFichaDuplicada,
-                            onCargarDuplicadoParaActualizar = onCargarDuplicadoParaActualizar
+                            onCargarDuplicadoParaActualizar = onCargarDuplicadoParaActualizar,
+                            isKioscoMode = uiState.isKioscoMode,
+                            kioscoDuplicateDetected = uiState.kioscoDuplicateDetected
                         )
 
                         FormStep.CONTACTO -> ContactoStepScreen(
@@ -459,7 +492,8 @@ fun StepFormScreen(
                             onCelularChange = onCelularChange,
                             onEmailChange = onEmailChange,
                             comunaSuggestions = uiState.comunaResidenciaSuggestions,
-                            onSelectComunaSuggestion = onSelectComunaResidencia
+                            onSelectComunaSuggestion = onSelectComunaResidencia,
+                            isKioscoMode = uiState.isKioscoMode
                         )
 
                         FormStep.ANTECEDENTES -> AntecedentesStepScreen(
@@ -477,7 +511,8 @@ fun StepFormScreen(
                             establecimientoSuggestions = uiState.establecimientoSuggestions,
                             onSelectEstablecimientoSuggestion = onSelectEstablecimiento,
                             comunaEstablecimientoSuggestions = uiState.comunaEstablecimientoSuggestions,
-                            onSelectComunaEstablecimientoSuggestion = onSelectComunaEstablecimiento
+                            onSelectComunaEstablecimientoSuggestion = onSelectComunaEstablecimiento,
+                            isKioscoMode = uiState.isKioscoMode
                         )
 
                         FormStep.SEDE_PERFIL -> SedePerfilamientoStepScreen(
@@ -493,7 +528,8 @@ fun StepFormScreen(
                             attachLocation = uiState.attachLocation,
                             isFetchingLocation = uiState.isFetchingLocation,
                             locationStatusMessage = uiState.locationStatusMessage,
-                            onToggleAttachLocation = onToggleAttachLocation
+                            onToggleAttachLocation = onToggleAttachLocation,
+                            isKioscoMode = uiState.isKioscoMode
                         )
 
                         FormStep.CARRERAS -> CarrerasStepScreen(
@@ -505,7 +541,8 @@ fun StepFormScreen(
                             onEscuelaSeleccionadaChange = onEscuelaSeleccionadaChange,
                             onCarrera1Change = onCarrera1Change,
                             onCarrera2Change = onCarrera2Change,
-                            onCarrera3Change = onCarrera3Change
+                            onCarrera3Change = onCarrera3Change,
+                            isKioscoMode = uiState.isKioscoMode
                         )
                     }
                 }
@@ -545,7 +582,7 @@ fun StepFormScreen(
                 horizontalArrangement = Arrangement.spacedBy(12.dp),
                 verticalAlignment = Alignment.CenterVertically
             ) {
-                if (uiState.isExpressMode) {
+                if (uiState.isExpressMode && !uiState.isKioscoMode) {
                     DuocOutlinedButton(
                         text = "Borrador",
                         onClick = onGuardarBorrador,
@@ -574,7 +611,11 @@ fun StepFormScreen(
                         )
                     } else {
                         DuocButton(
-                            text = if (uiState.isUpdatingExisting) "Actualizar Prospecto" else "Guardar Prospecto",
+                            text = when {
+                                uiState.isKioscoMode -> "Finalizar mi registro"
+                                uiState.isUpdatingExisting -> "Actualizar Prospecto"
+                                else -> "Guardar Prospecto"
+                            },
                             onClick = onGuardar,
                             isLoading = uiState.isSaving,
                             modifier = Modifier.weight(1f)
@@ -585,8 +626,9 @@ fun StepFormScreen(
         }
     }
 
-    // Diálogo: Recuperación de borrador al iniciar nueva captura
-    uiState.pendingDraftToResume?.let { draft ->
+    // Diálogo: Recuperación de borrador al iniciar nueva captura (deshabilitado en Kiosco)
+    if (!uiState.isKioscoMode) {
+        uiState.pendingDraftToResume?.let { draft ->
         AlertDialog(
             onDismissRequest = onEmpezarNuevoBorrador,
             title = {
@@ -635,10 +677,11 @@ fun StepFormScreen(
             },
             shape = RoundedCornerShape(16.dp)
         )
+        }
     }
 
     // Diálogo: Confirmación de borrador guardado manualmente
-    if (uiState.draftSavedDialogVisible) {
+    if (!uiState.isKioscoMode && uiState.draftSavedDialogVisible) {
         AlertDialog(
             onDismissRequest = onCerrarDialogoBorrador,
             title = {
@@ -669,9 +712,9 @@ fun StepFormScreen(
         )
     }
 
-    // Diálogo: Ficha de solo lectura para RUT duplicado
+    // Diálogo: Ficha de solo lectura para RUT duplicado (nunca visible en Kiosco)
     val dupProspecto = uiState.duplicateProspecto
-    if (uiState.showDuplicateDetailDialog && dupProspecto != null) {
+    if (!uiState.isKioscoMode && uiState.showDuplicateDetailDialog && dupProspecto != null) {
         ProspectoDetalleDialog(
             prospecto = dupProspecto,
             onDismiss = onCerrarFichaDuplicada,
@@ -680,8 +723,8 @@ fun StepFormScreen(
         )
     }
 
-    // Diálogo: Prospecto registrado con éxito
-    if (uiState.saveSuccess) {
+    // Diálogo: Prospecto registrado con éxito (en Kiosco lo reemplaza la pantalla de confirmación + QR)
+    if (!uiState.isKioscoMode && uiState.saveSuccess) {
         AlertDialog(
             onDismissRequest = onReset,
             confirmButton = {

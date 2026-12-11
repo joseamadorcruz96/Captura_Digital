@@ -18,6 +18,7 @@ import com.therionlabs.captura_digital_v2.data.repository.IBorradorRepository
 import com.therionlabs.captura_digital_v2.data.repository.IEventoRepository
 import com.therionlabs.captura_digital_v2.data.repository.IProspectoRepository
 import com.therionlabs.captura_digital_v2.data.repository.ProspectoRepository
+import com.therionlabs.captura_digital_v2.util.KioscoPinUtils
 import kotlinx.coroutines.Job
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.StateFlow
@@ -59,7 +60,9 @@ class InicioViewModel(
                 _uiState.update { state ->
                     state.copy(
                         user = resolvedUser,
-                        appMode = session.appMode
+                        appMode = session.appMode,
+                        kioscoCountdownSeconds = session.kioscoCountdownSeconds,
+                        kioscoInactivitySeconds = session.kioscoInactivitySeconds
                     )
                 }
                 if (observedTurnoUserId != resolvedUser.id) {
@@ -377,6 +380,29 @@ class InicioViewModel(
                 it.copy(syncMessage = "Datos demo restablecidos ($count prospectos).")
             }
         }
+    }
+
+    fun activarModoKiosco(
+        eventoId: String,
+        pin: String,
+        countdownSeconds: Int,
+        inactivitySeconds: Int,
+        onActivated: () -> Unit = {}
+    ): Boolean {
+        if (!KioscoPinUtils.isValidPinFormat(pin)) return false
+        val pinHash = KioscoPinUtils.hashPin(pin)
+        viewModelScope.launch {
+            if (eventoId.isNotBlank() && eventoId != _uiState.value.activeEventId) {
+                eventoRepository.seleccionarEventoActivo(eventoId)
+            }
+            authRepository.enableKioscoLock(
+                pinHash = pinHash,
+                countdownSeconds = countdownSeconds,
+                inactivitySeconds = inactivitySeconds
+            )
+            onActivated()
+        }
+        return true
     }
 
     fun logout() {

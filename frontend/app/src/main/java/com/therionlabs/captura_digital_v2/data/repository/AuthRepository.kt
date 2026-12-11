@@ -101,6 +101,22 @@ class AuthRepository(
         return getCurrentUserOrNull() ?: User(2, "Captador", "", UserRole.CAPTADOR)
     }
 
+    suspend fun enableKioscoLock(
+        pinHash: String,
+        countdownSeconds: Int,
+        inactivitySeconds: Int
+    ) {
+        sessionStorage.enableKioscoLock(
+            pinHash = pinHash,
+            countdownSeconds = countdownSeconds,
+            inactivitySeconds = inactivitySeconds
+        )
+    }
+
+    suspend fun disableKioscoLock() {
+        sessionStorage.disableKioscoLock()
+    }
+
     fun logout() {
         RetrofitClient.token = null
         // UNDISPATCHED ejecuta la limpieza en memoria de forma inmediata antes del primer punto de suspensión.

@@ -20,6 +20,7 @@ import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.input.KeyboardType
 import androidx.compose.ui.tooling.preview.Preview
@@ -40,12 +41,14 @@ import com.therionlabs.captura_digital_v2.ui.components.DuocCard
 import com.therionlabs.captura_digital_v2.ui.components.DuocHeader
 import com.therionlabs.captura_digital_v2.ui.components.DuocOutlinedButton
 import com.therionlabs.captura_digital_v2.ui.components.DuocTextField
+import com.therionlabs.captura_digital_v2.ui.kiosco.components.KioscoSetupDialog
 import com.therionlabs.captura_digital_v2.ui.theme.Captura_Digital_v2Theme
 import com.therionlabs.captura_digital_v2.ui.theme.DuocAmarillo
 import com.therionlabs.captura_digital_v2.ui.theme.DuocAzul
 import com.therionlabs.captura_digital_v2.ui.theme.ExitoVerde
 import com.therionlabs.captura_digital_v2.ui.theme.FondoClaro
 import com.therionlabs.captura_digital_v2.util.EventoDateUtils
+import com.therionlabs.captura_digital_v2.util.KioscoLockTaskHelper
 
 @Composable
 fun InicioRoute(
@@ -66,10 +69,12 @@ fun InicioRoute(
     onViewCapturas: () -> Unit = {},
     onDashboard: () -> Unit,
     onManageEventos: () -> Unit = {},
+    onActivateKiosco: () -> Unit = {},
     onHelp: () -> Unit,
     onLogout: () -> Unit
 ) {
     val uiState by viewModel.uiState.collectAsStateWithLifecycle()
+    val context = LocalContext.current
 
     LaunchedEffect(Unit) {
         viewModel.alReanudar()
@@ -81,6 +86,20 @@ fun InicioRoute(
         onViewCapturas = onViewCapturas,
         onDashboard = onDashboard,
         onManageEventos = onManageEventos,
+        onConfirmActivateKiosco = { eventoId, pin, countdownSeconds, inactivitySeconds, enableScreenPinning ->
+            viewModel.activarModoKiosco(
+                eventoId = eventoId,
+                pin = pin,
+                countdownSeconds = countdownSeconds,
+                inactivitySeconds = inactivitySeconds,
+                onActivated = {
+                    if (enableScreenPinning) {
+                        KioscoLockTaskHelper.startLockTaskSafely(context)
+                    }
+                    onActivateKiosco()
+                }
+            )
+        },
         onHelp = onHelp,
         onSync = viewModel::sincronizarAhora,
         onResetDemoData = viewModel::poblarDatosDemo,
@@ -110,12 +129,20 @@ fun InicioScreen(
     onFinishTurno: () -> Unit = {},
     onDismissResumenTurno: () -> Unit = {},
     onLogout: () -> Unit,
-    onViewCapturas: () -> Unit = {}
+    onViewCapturas: () -> Unit = {},
+    onConfirmActivateKiosco: (
+        eventoId: String,
+        pin: String,
+        countdownSeconds: Int,
+        inactivitySeconds: Int,
+        enableScreenPinning: Boolean
+    ) -> Unit = { _, _, _, _, _ -> }
 ) {
     val userName = uiState.user?.name ?: "Usuario"
     val roleName = uiState.user?.role?.displayName ?: "Captura Digital"
     var showEventSelector by remember { mutableStateOf(false) }
     var showCheckInDialog by remember { mutableStateOf(false) }
+    var showKioscoSetupDialog by remember { mutableStateOf(false) }
 
     if (showEventSelector) {
         ModalBottomSheet(
@@ -232,6 +259,27 @@ fun InicioScreen(
             onConfirm = { meta ->
                 showCheckInDialog = false
                 onStartTurno(meta)
+            }
+        )
+    }
+
+    if (showKioscoSetupDialog) {
+        KioscoSetupDialog(
+            activeEventId = uiState.activeEventId,
+            activeEventName = uiState.activeEventName,
+            availableEvents = uiState.availableEvents,
+            initialCountdownSeconds = uiState.kioscoCountdownSeconds,
+            initialInactivitySeconds = uiState.kioscoInactivitySeconds,
+            onDismiss = { showKioscoSetupDialog = false },
+            onConfirmActivate = { eventoId, pin, countdownSeconds, inactivitySeconds, enableScreenPinning ->
+                showKioscoSetupDialog = false
+                onConfirmActivateKiosco(
+                    eventoId,
+                    pin,
+                    countdownSeconds,
+                    inactivitySeconds,
+                    enableScreenPinning
+                )
             }
         )
     }
@@ -575,6 +623,13 @@ fun InicioScreen(
                     onClick = onViewCapturas
                 )
             }
+
+            QuickActionCard(
+                title = "Activar Modo Kiosco",
+                description = "Bloquea el equipo con PIN para auto-registro de estudiantes en ferias",
+                iconText = "🖥️",
+                onClick = { showKioscoSetupDialog = true }
+            )
 
             QuickActionCard(
                 title = "¿Cómo funciona?",

@@ -60,7 +60,8 @@ fun SedePerfilamientoStepScreen(
     attachLocation: Boolean = false,
     isFetchingLocation: Boolean = false,
     locationStatusMessage: String? = null,
-    onToggleAttachLocation: (Boolean) -> Unit = {}
+    onToggleAttachLocation: (Boolean) -> Unit = {},
+    isKioscoMode: Boolean = false
 ) {
     DuocCard(
         modifier = modifier.fillMaxWidth(),
@@ -68,11 +69,19 @@ fun SedePerfilamientoStepScreen(
         elevation = 2.dp
     ) {
         Text(
-            text = "5. Sede de Interés y Motivación",
+            text = if (isKioscoMode) "5. Tu Sede y Plan de Estudio" else "5. Sede de Interés y Motivación",
             style = MaterialTheme.typography.titleMedium,
             fontWeight = FontWeight.Bold,
             color = MaterialTheme.colorScheme.primary
         )
+        if (isKioscoMode) {
+            Spacer(Modifier.height(4.dp))
+            Text(
+                text = "Cuéntanos en qué sede te gustaría estudiar y cuándo planeas ingresar.",
+                style = MaterialTheme.typography.bodySmall,
+                color = MaterialTheme.colorScheme.onSurfaceVariant
+            )
+        }
         Spacer(Modifier.height(12.dp))
 
         var expandedSede by remember { mutableStateOf(false) }
@@ -119,7 +128,7 @@ fun SedePerfilamientoStepScreen(
 
         Spacer(Modifier.height(12.dp))
         Text(
-            text = "Nivel de Intención de Matrícula",
+            text = if (isKioscoMode) "¿Cuándo planeas estudiar?" else "Nivel de Intención de Matrícula",
             style = MaterialTheme.typography.labelMedium,
             color = MaterialTheme.colorScheme.primary,
             fontWeight = FontWeight.SemiBold
@@ -130,10 +139,19 @@ fun SedePerfilamientoStepScreen(
             horizontalArrangement = Arrangement.spacedBy(8.dp)
         ) {
             NivelInteres.entries.forEach { nivel ->
+                val chipLabel = if (isKioscoMode) {
+                    when (nivel) {
+                        NivelInteres.ALTO -> "Este año / Próximo ingreso"
+                        NivelInteres.MEDIO -> "El próximo año"
+                        NivelInteres.BAJO -> "Solo estoy explorando"
+                    }
+                } else {
+                    nivel.displayName
+                }
                 FilterChip(
                     selected = nivelInteres == nivel,
                     onClick = { onNivelInteresChange(nivel) },
-                    label = { Text(nivel.displayName) },
+                    label = { Text(chipLabel) },
                     colors = FilterChipDefaults.filterChipColors(
                         selectedContainerColor = MaterialTheme.colorScheme.secondary,
                         selectedLabelColor = MaterialTheme.colorScheme.onSecondary
@@ -152,7 +170,7 @@ fun SedePerfilamientoStepScreen(
 
         Spacer(Modifier.height(12.dp))
         Text(
-            text = "Motivación Principal",
+            text = if (isKioscoMode) "¿Qué te motiva a estudiar en Duoc UC?" else "Motivación Principal",
             style = MaterialTheme.typography.labelMedium,
             color = MaterialTheme.colorScheme.primary,
             fontWeight = FontWeight.SemiBold
@@ -206,37 +224,39 @@ fun SedePerfilamientoStepScreen(
             )
         }
 
-        Spacer(Modifier.height(14.dp))
-        Surface(
-            shape = RoundedCornerShape(12.dp),
-            color = MaterialTheme.colorScheme.surfaceVariant.copy(alpha = 0.45f),
-            modifier = Modifier.fillMaxWidth()
-        ) {
-            Row(
-                modifier = Modifier
-                    .fillMaxWidth()
-                    .padding(horizontal = 12.dp, vertical = 10.dp),
-                horizontalArrangement = Arrangement.SpaceBetween,
-                verticalAlignment = Alignment.CenterVertically
+        if (!isKioscoMode) {
+            Spacer(Modifier.height(14.dp))
+            Surface(
+                shape = RoundedCornerShape(12.dp),
+                color = MaterialTheme.colorScheme.surfaceVariant.copy(alpha = 0.45f),
+                modifier = Modifier.fillMaxWidth()
             ) {
-                Column(modifier = Modifier.weight(1f)) {
-                    Text(
-                        text = "Adjuntar ubicación aproximada",
-                        style = MaterialTheme.typography.bodyMedium,
-                        fontWeight = FontWeight.SemiBold,
-                        color = MaterialTheme.colorScheme.primary
-                    )
-                    Text(
-                        text = locationStatusMessage ?: "Opcional para validar cobertura en terreno",
-                        style = MaterialTheme.typography.bodySmall,
-                        color = MaterialTheme.colorScheme.onSurfaceVariant
+                Row(
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .padding(horizontal = 12.dp, vertical = 10.dp),
+                    horizontalArrangement = Arrangement.SpaceBetween,
+                    verticalAlignment = Alignment.CenterVertically
+                ) {
+                    Column(modifier = Modifier.weight(1f)) {
+                        Text(
+                            text = "Adjuntar ubicación aproximada",
+                            style = MaterialTheme.typography.bodyMedium,
+                            fontWeight = FontWeight.SemiBold,
+                            color = MaterialTheme.colorScheme.primary
+                        )
+                        Text(
+                            text = locationStatusMessage ?: "Opcional para validar cobertura en terreno",
+                            style = MaterialTheme.typography.bodySmall,
+                            color = MaterialTheme.colorScheme.onSurfaceVariant
+                        )
+                    }
+                    Switch(
+                        checked = attachLocation,
+                        enabled = !isFetchingLocation,
+                        onCheckedChange = onToggleAttachLocation
                     )
                 }
-                Switch(
-                    checked = attachLocation,
-                    enabled = !isFetchingLocation,
-                    onCheckedChange = onToggleAttachLocation
-                )
             }
         }
     }

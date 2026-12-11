@@ -44,7 +44,8 @@ fun CarrerasStepScreen(
     onCarrera1Change: (String) -> Unit,
     onCarrera2Change: (String) -> Unit,
     onCarrera3Change: (String) -> Unit,
-    modifier: Modifier = Modifier
+    modifier: Modifier = Modifier,
+    isKioscoMode: Boolean = false
 ) {
     DuocCard(
         modifier = modifier.fillMaxWidth(),
@@ -52,14 +53,18 @@ fun CarrerasStepScreen(
         elevation = 2.dp
     ) {
         Text(
-            text = "6. Preferencias de Carrera (1 a 3)",
+            text = if (isKioscoMode) "6. Tus Carreras de Interés (1 a 3)" else "6. Preferencias de Carrera (1 a 3)",
             style = MaterialTheme.typography.titleMedium,
             fontWeight = FontWeight.Bold,
             color = MaterialTheme.colorScheme.primary
         )
         Spacer(Modifier.height(6.dp))
         Text(
-            text = "Selecciona una Escuela para filtrar el catálogo oficial de carreras.",
+            text = if (isKioscoMode) {
+                "Elige una Escuela Duoc UC y selecciona hasta 3 carreras que te gustaría estudiar."
+            } else {
+                "Selecciona una Escuela para filtrar el catálogo oficial de carreras."
+            },
             style = MaterialTheme.typography.bodySmall,
             color = MaterialTheme.colorScheme.onSurfaceVariant
         )

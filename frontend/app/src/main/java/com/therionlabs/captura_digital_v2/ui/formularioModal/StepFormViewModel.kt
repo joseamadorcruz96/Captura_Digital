@@ -45,12 +45,13 @@ class StepFormViewModel(
     private val localidadesDataSource: CatalogoLocalidadesDataSource = CatalogoLocalidadesDataSource(),
     private val exigirFirma: Boolean = false,
     private val autoSaveDebounceMs: Long = 350L,
-    private val nowProvider: () -> Long = { System.currentTimeMillis() }
+    private val nowProvider: () -> Long = { System.currentTimeMillis() },
+    private val isKioscoMode: Boolean = false
 ) : ViewModel() {
 
     constructor() : this(ProspectoRepository(), null)
 
-    private val _uiState = MutableStateFlow(StepFormUiState())
+    private val _uiState = MutableStateFlow(StepFormUiState(isKioscoMode = isKioscoMode))
     val uiState: StateFlow<StepFormUiState> = _uiState.asStateFlow()
 
     private var activeCaptadorId: Int? = null
@@ -59,6 +60,7 @@ class StepFormViewModel(
     private var autoSaveJob: Job? = null
     private var duplicateCheckJob: Job? = null
     private var lastCheckedDuplicateRut: String? = null
+    private var kioscoExistingProspectoId: String? = null
 
     // --- Inicialización y ciclo de borradores ---
 
@@ -72,14 +74,32 @@ class StepFormViewModel(
         captadorId: Int,
         eventoId: String? = null,
         borradorId: String? = null,
-        prospectoId: String? = null
+        prospectoId: String? = null,
+        isKioscoMode: Boolean = this.isKioscoMode,
+        carreraPreseleccionada: String? = null
     ) {
         activeCaptadorId = captadorId
         activeEventoIdArg = eventoId
 
-        val key = "$captadorId:${borradorId.orEmpty()}:${prospectoId.orEmpty()}"
+        val key = "$captadorId:${borradorId.orEmpty()}:${prospectoId.orEmpty()}:$isKioscoMode:${carreraPreseleccionada.orEmpty()}"
         if (initializedKey == key) return
         initializedKey = key
+
+        if (isKioscoMode) {
+            _uiState.update { state ->
+                state.copy(
+                    isKioscoMode = true,
+                    isExpressMode = false,
+                    pendingDraftToResume = null,
+                    duplicateProspecto = null,
+                    showDuplicateDetailDialog = false
+                )
+            }
+            if (!carreraPreseleccionada.isNullOrBlank()) {
+                preseleccionarCarrera(carreraPreseleccionada)
+            }
+            return
+        }
 
         viewModelScope.launch {
             when {
@@ -100,6 +120,40 @@ class StepFormViewModel(
                     }
                 }
             }
+        }
+    }
+
+    /**
+     * Preselecciona una carrera como Prioridad 1 (ajustando automáticamente su Escuela),
+     * útil desde el explorador de carreras en Modo Kiosco y futura Épica 4.
+     */
+    fun preseleccionarCarrera(carreraNombre: String) {
+        val trimmed = carreraNombre.trim()
+        if (trimmed.isEmpty()) return
+        val match = CatalogoDuoc.carreras.firstOrNull {
+            it.nombre.equals(trimmed, ignoreCase = true)
+        }
+        val resolvedName = match?.nombre ?: trimmed
+        val resolvedEscuelaId = match?.escuelaId ?: _uiState.value.escuelaSeleccionadaId
+
+        _uiState.update { state ->
+            val next = state.copy(
+                escuelaSeleccionadaId = resolvedEscuelaId,
+                carreraPrioridad1 = resolvedName,
+                carrera1Error = FormularioValidator.validarCarreraPrioridad1(resolvedName).errorOrNull()
+            )
+            val valid = isStepValid(next, FormStep.CARRERAS)
+            val updatedStatuses = next.stepStatuses.map { status ->
+                if (status.step == FormStep.CARRERAS) {
+                    status.copy(isComplete = valid, hasAlert = false)
+                } else {
+                    status
+                }
+            }
+            next.copy(stepStatuses = updatedStatuses)
+        }
+        if (!_uiState.value.isKioscoMode) {
+            scheduleAutoSave()
         }
     }
 
@@ -140,6 +194,7 @@ class StepFormViewModel(
      * Exige mínimo 1 campo con datos reales (ej. nombre o RUT).
      */
     fun guardarComoBorradorExplicito(captadorId: Int, eventoId: String? = null) {
+        if (_uiState.value.isKioscoMode) return
         activeCaptadorId = captadorId
         activeEventoIdArg = eventoId
         autoSaveJob?.cancel()
@@ -178,6 +233,7 @@ class StepFormViewModel(
     // --- Modo Express vs Completo ---
 
     fun toggleExpressMode(express: Boolean) {
+        if (_uiState.value.isKioscoMode) return
         _uiState.update { state ->
             state.copy(
                 isExpressMode = express,
@@ -273,10 +329,12 @@ class StepFormViewModel(
             if (value.endsWith("-")) {
                 val raw = RutUtils.cleanRut(value)
                 resolvedFormattedRut = raw
+                kioscoExistingProspectoId = null
                 return@updateStateAndRefreshStep state.copy(
                     rut = raw,
                     rutError = null,
                     duplicateProspecto = null,
+                    kioscoDuplicateDetected = false,
                     scannerFeedbackMessage = null
                 )
             }
@@ -309,10 +367,16 @@ class StepFormViewModel(
                 else -> null
             }
 
+            val rutValido = RutUtils.isValidRut(formatted)
+            if (!rutValido) {
+                kioscoExistingProspectoId = null
+            }
+
             state.copy(
                 rut = formatted,
                 rutError = error,
-                duplicateProspecto = if (RutUtils.isValidRut(formatted)) state.duplicateProspecto else null,
+                duplicateProspecto = if (rutValido && !state.isKioscoMode) state.duplicateProspecto else null,
+                kioscoDuplicateDetected = if (rutValido && state.isKioscoMode) state.kioscoDuplicateDetected else false,
                 scannerFeedbackMessage = null
             )
         }
@@ -342,6 +406,7 @@ class StepFormViewModel(
     }
 
     fun abrirFichaDuplicada() {
+        if (_uiState.value.isKioscoMode) return
         if (_uiState.value.duplicateProspecto != null) {
             _uiState.update { it.copy(showDuplicateDetailDialog = true) }
         }
@@ -352,6 +417,7 @@ class StepFormViewModel(
     }
 
     fun cargarDuplicadoParaActualizar() {
+        if (_uiState.value.isKioscoMode) return
         val dup = _uiState.value.duplicateProspecto ?: return
         cargarProspectoExistente(dup)
     }
@@ -821,8 +887,14 @@ class StepFormViewModel(
                 resolvedComunaResidencia.ifBlank { "Por completar" }
             }
 
+            val resolvedExistingId = if (validatedState.isKioscoMode) {
+                kioscoExistingProspectoId
+            } else {
+                validatedState.editingProspectoId
+            }
+
             val prospecto = Prospecto(
-                id = validatedState.editingProspectoId ?: UUID.randomUUID().toString(),
+                id = resolvedExistingId ?: UUID.randomUUID().toString(),
                 captadorId = captadorId,
                 eventoId = resolvedEventoId,
                 fechaCaptura = nowProvider(),
@@ -850,11 +922,15 @@ class StepFormViewModel(
                 estadoCompletitud = estadoCompletitud,
                 firmaDigitalBase64 = validatedState.firmaDigitalBase64,
                 firmaTimestampEpoch = validatedState.firmaTimestampEpoch,
-                latitud = validatedState.latitud,
-                longitud = validatedState.longitud
+                latitud = if (validatedState.isKioscoMode) null else validatedState.latitud,
+                longitud = if (validatedState.isKioscoMode) null else validatedState.longitud
             )
 
-            val finalStatus = if (validatedState.editingProspectoId != null) {
+            val finalStatus = if (validatedState.isKioscoMode) {
+                // En Modo Kiosco siempre persiste en Room con PENDING_SYNC (conservando id si era RUT previo)
+                repository.guardarProspectoSuspend(prospecto)
+                SyncStatus.PENDING_SYNC
+            } else if (validatedState.editingProspectoId != null) {
                 repository.actualizarProspecto(prospecto)
                 repository.buscarPorId(prospecto.id)?.syncStatus ?: SyncStatus.PENDING_SYNC
             } else {
@@ -870,8 +946,10 @@ class StepFormViewModel(
                 }
             }
 
-            validatedState.draftId?.let { draftToDelete ->
-                borradorRepository.eliminarBorrador(draftToDelete)
+            if (!validatedState.isKioscoMode) {
+                validatedState.draftId?.let { draftToDelete ->
+                    borradorRepository.eliminarBorrador(draftToDelete)
+                }
             }
 
             _uiState.update { state ->
@@ -880,6 +958,10 @@ class StepFormViewModel(
                     saveSuccess = true,
                     savedProspectoNombre = prospecto.nombreCompleto,
                     savedProspectoRut = prospecto.rut,
+                    savedSedeInteres = prospecto.sedeInteres,
+                    savedCarreraPrioridad1 = prospecto.carreraPrioridad1,
+                    savedCarreraPrioridad2 = prospecto.carreraPrioridad2,
+                    savedCarreraPrioridad3 = prospecto.carreraPrioridad3,
                     savedSyncStatus = finalStatus,
                     savedWasExpress = estadoCompletitud == EstadoCompletitud.EXPRESS,
                     draftId = null
@@ -890,11 +972,15 @@ class StepFormViewModel(
 
     fun resetFormulario() {
         autoSaveJob?.cancel()
+        duplicateCheckJob?.cancel()
         lastCheckedDuplicateRut = null
+        kioscoExistingProspectoId = null
+        initializedKey = null
         _uiState.update { state ->
             StepFormUiState(
-                escuelaSeleccionadaId = state.escuelaSeleccionadaId,
-                isExpressMode = state.isExpressMode
+                isKioscoMode = state.isKioscoMode,
+                escuelaSeleccionadaId = if (state.isKioscoMode) "INFOR" else state.escuelaSeleccionadaId,
+                isExpressMode = if (state.isKioscoMode) false else state.isExpressMode
             )
         }
     }
@@ -951,7 +1037,13 @@ class StepFormViewModel(
     }
 
     private fun verificarRutDuplicado(rut: String) {
-        if (!RutUtils.isValidRut(rut)) return
+        if (!RutUtils.isValidRut(rut)) {
+            if (_uiState.value.isKioscoMode) {
+                kioscoExistingProspectoId = null
+                _uiState.update { it.copy(kioscoDuplicateDetected = false, duplicateProspecto = null) }
+            }
+            return
+        }
         val formatted = RutUtils.formatRut(rut)
         if (formatted == lastCheckedDuplicateRut) return
         lastCheckedDuplicateRut = formatted
@@ -959,13 +1051,26 @@ class StepFormViewModel(
         duplicateCheckJob?.cancel()
         duplicateCheckJob = viewModelScope.launch {
             val found = repository.buscarPorRut(formatted)
-            val editingId = _uiState.value.editingProspectoId
-            val duplicate = if (found != null && found.id != editingId) found else null
-            _uiState.update { it.copy(duplicateProspecto = duplicate) }
+            if (_uiState.value.isKioscoMode) {
+                // Privacidad estricta (Ley 19.628 / 21.719): nunca exponer PII ni ficha existente en Kiosco.
+                kioscoExistingProspectoId = found?.id
+                _uiState.update {
+                    it.copy(
+                        duplicateProspecto = null,
+                        showDuplicateDetailDialog = false,
+                        kioscoDuplicateDetected = found != null
+                    )
+                }
+            } else {
+                val editingId = _uiState.value.editingProspectoId
+                val duplicate = if (found != null && found.id != editingId) found else null
+                _uiState.update { it.copy(duplicateProspecto = duplicate) }
+            }
         }
     }
 
     private fun scheduleAutoSave() {
+        if (_uiState.value.isKioscoMode) return
         val captadorId = activeCaptadorId ?: return
         autoSaveJob?.cancel()
         autoSaveJob = viewModelScope.launch {

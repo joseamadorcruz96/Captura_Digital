@@ -40,8 +40,9 @@ data class StepStatus(
  * Contrato de estado inmutable para el flujo Stepper 2.0 y Modo Express del Cupón de Admisión.
  */
 data class StepFormUiState(
-    // Modo de captura: Completo (6 pasos) vs Express (Fast-Track)
+    // Modo de captura: Completo (6 pasos) vs Express (Fast-Track) y Modo Kiosco (auto-registro)
     val isExpressMode: Boolean = false,
+    val isKioscoMode: Boolean = false,
 
     // Paso 1: Consentimiento Legal (Ley N° 19.628 / 21.719) + Firma Digital
     val consentimiento: Boolean = false,
@@ -62,6 +63,7 @@ data class StepFormUiState(
     val scannerFeedbackMessage: String? = null,
     val duplicateProspecto: Prospecto? = null,
     val showDuplicateDetailDialog: Boolean = false,
+    val kioscoDuplicateDetected: Boolean = false,
     val editingProspectoId: String? = null,
 
     // Paso 3: Contacto y Residencia + Autocompletado Comuna
@@ -124,6 +126,10 @@ data class StepFormUiState(
     val saveSuccess: Boolean = false,
     val savedProspectoNombre: String = "",
     val savedProspectoRut: String = "",
+    val savedSedeInteres: String = "",
+    val savedCarreraPrioridad1: String = "",
+    val savedCarreraPrioridad2: String? = null,
+    val savedCarreraPrioridad3: String? = null,
     val savedSyncStatus: SyncStatus? = null,
     val savedWasExpress: Boolean = false
 ) {

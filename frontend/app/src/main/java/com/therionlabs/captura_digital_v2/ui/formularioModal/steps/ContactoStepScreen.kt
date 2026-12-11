@@ -35,7 +35,8 @@ fun ContactoStepScreen(
     onEmailChange: (String) -> Unit,
     modifier: Modifier = Modifier,
     comunaSuggestions: List<String> = emptyList(),
-    onSelectComunaSuggestion: (String) -> Unit = onComunaResidenciaChange
+    onSelectComunaSuggestion: (String) -> Unit = onComunaResidenciaChange,
+    isKioscoMode: Boolean = false
 ) {
     DuocCard(
         modifier = modifier.fillMaxWidth(),
@@ -43,14 +44,18 @@ fun ContactoStepScreen(
         elevation = 2.dp
     ) {
         Text(
-            text = "3. Contacto y Residencia",
+            text = if (isKioscoMode) "3. Tu Contacto y Comuna" else "3. Contacto y Residencia",
             style = MaterialTheme.typography.titleMedium,
             fontWeight = FontWeight.Bold,
             color = MaterialTheme.colorScheme.primary
         )
         Spacer(Modifier.height(4.dp))
         Text(
-            text = "Ingresa la comuna de residencia y al menos un canal de contacto (celular o correo electrónico).",
+            text = if (isKioscoMode) {
+                "Cuéntanos en qué comuna vives y déjanos tu celular o correo para enviarte información de admisión."
+            } else {
+                "Ingresa la comuna de residencia y al menos un canal de contacto (celular o correo electrónico)."
+            },
             style = MaterialTheme.typography.bodySmall,
             color = MaterialTheme.colorScheme.onSurfaceVariant
         )

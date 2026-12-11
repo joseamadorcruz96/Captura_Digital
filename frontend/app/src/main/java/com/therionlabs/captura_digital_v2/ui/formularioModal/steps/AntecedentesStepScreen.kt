@@ -47,7 +47,8 @@ fun AntecedentesStepScreen(
     establecimientoSuggestions: List<EstablecimientoItem> = emptyList(),
     onSelectEstablecimientoSuggestion: (EstablecimientoItem) -> Unit = { onEstablecimientoChange(it.nombre) },
     comunaEstablecimientoSuggestions: List<String> = emptyList(),
-    onSelectComunaEstablecimientoSuggestion: (String) -> Unit = onComunaEstablecimientoChange
+    onSelectComunaEstablecimientoSuggestion: (String) -> Unit = onComunaEstablecimientoChange,
+    isKioscoMode: Boolean = false
 ) {
     DuocCard(
         modifier = modifier.fillMaxWidth(),
@@ -55,15 +56,23 @@ fun AntecedentesStepScreen(
         elevation = 2.dp
     ) {
         Text(
-            text = "4. Antecedentes Escolares y Jornada",
+            text = if (isKioscoMode) "4. Tu Colegio y Jornada" else "4. Antecedentes Escolares y Jornada",
             style = MaterialTheme.typography.titleMedium,
             fontWeight = FontWeight.Bold,
             color = MaterialTheme.colorScheme.primary
         )
+        if (isKioscoMode) {
+            Spacer(Modifier.height(4.dp))
+            Text(
+                text = "Indícanos tu situación académica actual y en qué jornada te gustaría estudiar.",
+                style = MaterialTheme.typography.bodySmall,
+                color = MaterialTheme.colorScheme.onSurfaceVariant
+            )
+        }
         Spacer(Modifier.height(12.dp))
 
         Text(
-            text = "Situación Académica Actual",
+            text = if (isKioscoMode) "Tu Situación Académica Actual" else "Situación Académica Actual",
             style = MaterialTheme.typography.labelMedium,
             color = MaterialTheme.colorScheme.primary,
             fontWeight = FontWeight.SemiBold
@@ -103,7 +112,7 @@ fun AntecedentesStepScreen(
             itemPrimaryText = { it.nombre },
             itemSecondaryText = { "${it.comuna}${if (it.region.isNotBlank()) " • ${it.region}" else ""}" },
             onSuggestionSelected = onSelectEstablecimientoSuggestion,
-            label = "Establecimiento Educacional",
+            label = if (isKioscoMode) "Tu Establecimiento Educacional" else "Establecimiento Educacional",
             placeholder = "Ej: Colegio Rubén Castro",
             isError = establecimientoError != null,
             errorMessage = establecimientoError
@@ -117,7 +126,7 @@ fun AntecedentesStepScreen(
             itemPrimaryText = { it },
             onSuggestionSelected = onSelectComunaEstablecimientoSuggestion,
             label = "Comuna del Colegio (Opcional)",
-            placeholder = "Si es distinta a su comuna"
+            placeholder = if (isKioscoMode) "Si es distinta a tu comuna" else "Si es distinta a su comuna"
         )
 
         Spacer(Modifier.height(12.dp))

@@ -11,6 +11,7 @@ import androidx.compose.runtime.remember
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
+import androidx.navigation.NavHostController
 import androidx.navigation.NavType
 import androidx.navigation.compose.NavHost
 import androidx.navigation.compose.composable
@@ -18,7 +19,7 @@ import androidx.navigation.compose.rememberNavController
 import androidx.navigation.navArgument
 import com.therionlabs.captura_digital_v2.CapturaDigitalApp
 import com.therionlabs.captura_digital_v2.data.local.DemoSeedGenerator
-import com.therionlabs.captura_digital_v2.data.model.AppMode
+import com.therionlabs.captura_digital_v2.data.local.PersistedSession
 import com.therionlabs.captura_digital_v2.data.model.User
 import com.therionlabs.captura_digital_v2.data.model.UserRole
 import com.therionlabs.captura_digital_v2.data.repository.AuthRepository
@@ -31,13 +32,20 @@ import com.therionlabs.captura_digital_v2.ui.eventos.EventosRoute
 import com.therionlabs.captura_digital_v2.ui.formularioModal.StepFormRoute
 import com.therionlabs.captura_digital_v2.ui.help.HelpScreen
 import com.therionlabs.captura_digital_v2.ui.inicio.InicioRoute
-import com.therionlabs.captura_digital_v2.ui.kiosco.KioscoPlaceholderScreen
+import com.therionlabs.captura_digital_v2.ui.kiosco.KioscoRoute
 import com.therionlabs.captura_digital_v2.ui.usuarios.UsuariosRoute
 
-private fun destinationForRole(role: UserRole): String = when (role) {
-    UserRole.ADMINISTRATIVO,
-    UserRole.CAPTADOR -> "menu"
-    UserRole.PROSPECTO -> "kiosco"
+private fun destinationForSession(session: PersistedSession): String {
+    val user = session.user ?: return "login"
+    return if (user.role == UserRole.PROSPECTO || session.isKioscoLocked) {
+        "kiosco"
+    } else {
+        "menu"
+    }
+}
+
+private fun destinationForRole(role: UserRole, isKioscoLocked: Boolean = false): String {
+    return if (role == UserRole.PROSPECTO || isKioscoLocked) "kiosco" else "menu"
 }
 
 @Composable
@@ -65,17 +73,15 @@ fun AuthNavigation(
         }
 
         val initialDestination = remember(isSessionLoaded) {
-            sessionState.user?.let { destinationForRole(it.role) } ?: "login"
+            destinationForSession(sessionState)
         }
 
         AuthNavHost(
             startDestination = initialDestination,
             isOnline = isOnline,
             onLoginSuccess = onLoginSuccess,
-            onKioscoLogout = { authRepository.logout() },
             sessionUser = sessionState.user,
-            sessionAppMode = sessionState.appMode,
-            activeEventName = activeEvent?.nombre ?: DemoSeedGenerator.DEFAULT_EVENT_NAME,
+            isKioscoLocked = sessionState.isKioscoLocked,
             activeEventId = activeEvent?.id ?: sessionState.activeEventId ?: DemoSeedGenerator.DEFAULT_EVENT_ID
         )
     } else {
@@ -83,12 +89,27 @@ fun AuthNavigation(
             startDestination = "login",
             isOnline = isOnline,
             onLoginSuccess = onLoginSuccess,
-            onKioscoLogout = {},
             sessionUser = null,
-            sessionAppMode = AppMode.LOCAL_DEMO,
-            activeEventName = DemoSeedGenerator.DEFAULT_EVENT_NAME,
+            isKioscoLocked = false,
             activeEventId = DemoSeedGenerator.DEFAULT_EVENT_ID
         )
+    }
+}
+
+@Composable
+private fun KioscoRouteGuard(
+    isKioscoRestricted: Boolean,
+    navController: NavHostController,
+    content: @Composable () -> Unit
+) {
+    if (isKioscoRestricted) {
+        LaunchedEffect(Unit) {
+            navController.navigate("kiosco") {
+                popUpTo(0) { inclusive = true }
+            }
+        }
+    } else {
+        content()
     }
 }
 
@@ -97,13 +118,12 @@ private fun AuthNavHost(
     startDestination: String,
     isOnline: Boolean,
     onLoginSuccess: () -> Unit,
-    onKioscoLogout: () -> Unit,
     sessionUser: User?,
-    sessionAppMode: AppMode,
-    activeEventName: String,
+    isKioscoLocked: Boolean,
     activeEventId: String
 ) {
     val navController = rememberNavController()
+    val isKioscoRestricted = sessionUser?.role == UserRole.PROSPECTO || isKioscoLocked
 
     Column(modifier = Modifier.fillMaxSize()) {
         NavHost(
@@ -115,7 +135,7 @@ private fun AuthNavHost(
                 LoginRoute(
                     onLoginSuccess = { user ->
                         onLoginSuccess()
-                        navController.navigate(destinationForRole(user.role)) {
+                        navController.navigate(destinationForRole(user.role, isKioscoLocked)) {
                             popUpTo("login") { inclusive = true }
                         }
                     },
@@ -127,35 +147,42 @@ private fun AuthNavHost(
                 RecoverRoute(onBack = { navController.popBackStack() })
             }
 
-            // Pantalla de Inicio oficial (CAPTADOR / ADMINISTRATIVO)
+            // Pantalla de Inicio oficial (CAPTADOR / ADMINISTRATIVO) - inaccesible bajo bloqueo Kiosco o rol PROSPECTO
             composable("menu") {
-                InicioRoute(
-                    onNewCapture = { navController.navigate("formulario") },
-                    onViewCapturas = { navController.navigate("capturas") },
-                    onDashboard = { navController.navigate("dashboard") },
-                    onManageEventos = {
-                        if (sessionUser?.role == UserRole.ADMINISTRATIVO) {
-                            navController.navigate("eventos")
+                KioscoRouteGuard(isKioscoRestricted = isKioscoRestricted, navController = navController) {
+                    InicioRoute(
+                        onNewCapture = { navController.navigate("formulario") },
+                        onViewCapturas = { navController.navigate("capturas") },
+                        onDashboard = { navController.navigate("dashboard") },
+                        onManageEventos = {
+                            if (sessionUser?.role == UserRole.ADMINISTRATIVO) {
+                                navController.navigate("eventos")
+                            }
+                        },
+                        onActivateKiosco = {
+                            navController.navigate("kiosco") {
+                                popUpTo("menu") { inclusive = true }
+                            }
+                        },
+                        onHelp = { navController.navigate("help") },
+                        onLogout = {
+                            navController.navigate("login") {
+                                popUpTo("menu") { inclusive = true }
+                            }
                         }
-                    },
-                    onHelp = { navController.navigate("help") },
-                    onLogout = {
-                        navController.navigate("login") {
-                            popUpTo("menu") { inclusive = true }
-                        }
-                    }
-                )
+                    )
+                }
             }
 
-            // Placeholder controlado para PROSPECTO hasta construir Modo Kiosco en Épica 3
+            // Modo Kiosco / Auto-registro completo (PROSPECTO o CAPTADOR/ADMIN bloqueado con PIN)
             composable("kiosco") {
-                KioscoPlaceholderScreen(
-                    user = sessionUser,
-                    eventName = activeEventName,
-                    appMode = sessionAppMode,
-                    onOpenForm = { navController.navigate("formulario") },
+                KioscoRoute(
+                    onExitToInicio = {
+                        navController.navigate("menu") {
+                            popUpTo("kiosco") { inclusive = true }
+                        }
+                    },
                     onLogout = {
-                        onKioscoLogout()
                         navController.navigate("login") {
                             popUpTo("kiosco") { inclusive = true }
                         }
@@ -165,16 +192,18 @@ private fun AuthNavHost(
 
             // Vista consolidada de Mis Capturas y Borradores
             composable("capturas") {
-                CapturasRoute(
-                    onNewCapture = { navController.navigate("formulario") },
-                    onResumeBorrador = { borradorId ->
-                        navController.navigate("formulario?borradorId=$borradorId")
-                    },
-                    onEditProspecto = { prospectoId ->
-                        navController.navigate("formulario?prospectoId=$prospectoId")
-                    },
-                    onBack = { navController.popBackStack() }
-                )
+                KioscoRouteGuard(isKioscoRestricted = isKioscoRestricted, navController = navController) {
+                    CapturasRoute(
+                        onNewCapture = { navController.navigate("formulario") },
+                        onResumeBorrador = { borradorId ->
+                            navController.navigate("formulario?borradorId=$borradorId")
+                        },
+                        onEditProspecto = { prospectoId ->
+                            navController.navigate("formulario?prospectoId=$prospectoId")
+                        },
+                        onBack = { navController.popBackStack() }
+                    )
+                }
             }
 
             // Pantalla de Captura Modal Stepper del Cupón Duoc UC
@@ -193,46 +222,58 @@ private fun AuthNavHost(
                     }
                 )
             ) { backStackEntry ->
-                val borradorId = backStackEntry.arguments?.getString("borradorId")
-                val prospectoId = backStackEntry.arguments?.getString("prospectoId")
-                StepFormRoute(
-                    eventoId = activeEventId,
-                    borradorId = borradorId,
-                    prospectoId = prospectoId,
-                    onBack = { navController.popBackStack() }
-                )
+                KioscoRouteGuard(isKioscoRestricted = isKioscoRestricted, navController = navController) {
+                    val borradorId = backStackEntry.arguments?.getString("borradorId")
+                    val prospectoId = backStackEntry.arguments?.getString("prospectoId")
+                    StepFormRoute(
+                        eventoId = activeEventId,
+                        borradorId = borradorId,
+                        prospectoId = prospectoId,
+                        onBack = { navController.popBackStack() }
+                    )
+                }
             }
 
             composable("help") {
-                HelpScreen(onBack = { navController.popBackStack() })
+                KioscoRouteGuard(isKioscoRestricted = isKioscoRestricted, navController = navController) {
+                    HelpScreen(onBack = { navController.popBackStack() })
+                }
             }
 
             composable("dashboard") {
-                DashboardRoute(
-                    onBack = { navController.popBackStack() },
-                    onUsuarios = { navController.navigate("usuarios") },
-                    onEventos = {
-                        if (sessionUser?.role == UserRole.ADMINISTRATIVO) {
-                            navController.navigate("eventos")
+                KioscoRouteGuard(isKioscoRestricted = isKioscoRestricted, navController = navController) {
+                    DashboardRoute(
+                        onBack = { navController.popBackStack() },
+                        onUsuarios = { navController.navigate("usuarios") },
+                        onEventos = {
+                            if (sessionUser?.role == UserRole.ADMINISTRATIVO) {
+                                navController.navigate("eventos")
+                            }
                         }
-                    }
-                )
+                    )
+                }
             }
 
             composable("usuarios") {
-                UsuariosRoute(onBack = { navController.popBackStack() })
+                KioscoRouteGuard(isKioscoRestricted = isKioscoRestricted, navController = navController) {
+                    UsuariosRoute(onBack = { navController.popBackStack() })
+                }
             }
 
             composable("eventos") {
-                if (sessionUser?.role == UserRole.ADMINISTRATIVO) {
-                    EventosRoute(onBack = { navController.popBackStack() })
-                } else {
-                    LaunchedEffect(Unit) {
-                        navController.popBackStack()
+                KioscoRouteGuard(isKioscoRestricted = isKioscoRestricted, navController = navController) {
+                    if (sessionUser?.role == UserRole.ADMINISTRATIVO) {
+                        EventosRoute(onBack = { navController.popBackStack() })
+                    } else {
+                        LaunchedEffect(Unit) {
+                            navController.popBackStack()
+                        }
                     }
                 }
             }
         }
-        OfflineStatusBanner(isOnline = isOnline)
+        if (!isKioscoRestricted) {
+            OfflineStatusBanner(isOnline = isOnline)
+        }
     }
 }

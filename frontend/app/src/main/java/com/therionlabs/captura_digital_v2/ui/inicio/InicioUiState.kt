@@ -7,6 +7,7 @@ import com.therionlabs.captura_digital_v2.data.model.ResumenCierreTurno
 import com.therionlabs.captura_digital_v2.data.model.TurnoEvento
 import com.therionlabs.captura_digital_v2.data.model.User
 import com.therionlabs.captura_digital_v2.data.model.UserRole
+import com.therionlabs.captura_digital_v2.util.KioscoPinUtils
 
 data class InicioUiState(
     val user: User? = null,
@@ -26,7 +27,9 @@ data class InicioUiState(
     val totalCapturasCount: Int = 0,
     val isOnline: Boolean = true,
     val isSyncing: Boolean = false,
-    val syncMessage: String? = null
+    val syncMessage: String? = null,
+    val kioscoCountdownSeconds: Int = KioscoPinUtils.DEFAULT_COUNTDOWN_SECONDS,
+    val kioscoInactivitySeconds: Int = KioscoPinUtils.DEFAULT_INACTIVITY_SECONDS
 ) {
     val isCaptador: Boolean
         get() = user?.role == UserRole.CAPTADOR

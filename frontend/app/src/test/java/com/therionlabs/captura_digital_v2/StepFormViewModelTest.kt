@@ -349,4 +349,121 @@ class StepFormViewModelTest {
         assertEquals("Colegio Rubén Castro", vm.uiState.value.establecimientoEducacional)
         assertEquals("Viña del Mar", vm.uiState.value.comunaEstablecimiento)
     }
+
+    @Test
+    fun modoKiosco_noCreaBorradores_ignoraExpress_yPreseleccionaCarrera() = runTest {
+        val repo = FakeProspectoRepository(syncOnlineOnSave = true)
+        val borradorRepo = BorradorRepository(dao = null)
+        val vm = StepFormViewModel(
+            repository = repo,
+            borradorRepository = borradorRepo,
+            autoSaveDebounceMs = 0L,
+            isKioscoMode = true
+        )
+
+        vm.inicializarCaptura(
+            captadorId = 3,
+            eventoId = "EVT-KIOSCO",
+            isKioscoMode = true,
+            carreraPreseleccionada = "Diseño Gráfico"
+        )
+
+        assertTrue(vm.uiState.value.isKioscoMode)
+        assertEquals("DISEN", vm.uiState.value.escuelaSeleccionadaId)
+        assertEquals("Diseño Gráfico", vm.uiState.value.carreraPrioridad1)
+
+        // Intentar activar modo Express o guardar borrador explícito debe ser ignorado
+        vm.toggleExpressMode(true)
+        assertFalse(vm.uiState.value.isExpressMode)
+
+        vm.onNombresChange("Matías")
+        vm.onRutChange("111111111")
+        vm.guardarComoBorradorExplicito(captadorId = 3, eventoId = "EVT-KIOSCO")
+
+        assertFalse(vm.uiState.value.draftSavedDialogVisible)
+        assertTrue(borradorRepo.observeAll().first().isEmpty())
+    }
+
+    @Test
+    fun modoKiosco_rutDuplicadoNoExponePiiYActualizaConservandoIdConPendingSync() = runTest {
+        val existente = Prospecto(
+            id = "uuid-privado-99",
+            captadorId = 2,
+            eventoId = "EVT-ANTERIOR",
+            rut = "11.111.111-1",
+            nombres = "Nombre Privado Previo",
+            apellidos = "Apellido Privado",
+            comunaResidencia = "Valparaíso",
+            celular = "+56999998888",
+            email = "privado@ejemplo.cl",
+            situacionAcademica = SituacionAcademica.CUARTO_MEDIO,
+            establecimientoEducacional = "Colegio Privado",
+            comunaEstablecimiento = "Valparaíso",
+            jornadaPreferencia = Jornada.DIURNA,
+            sedeInteres = "Valparaíso",
+            nivelInteres = NivelInteres.BAJO,
+            perfilMotivacional = PerfilMotivacional.INVERSION,
+            carreraPrioridad1 = "Auditoría",
+            syncStatus = SyncStatus.SYNCED
+        )
+        val repo = FakeProspectoRepository(syncOnlineOnSave = true).apply {
+            saved.add(existente)
+        }
+        val vm = StepFormViewModel(
+            repository = repo,
+            autoSaveDebounceMs = 0L,
+            isKioscoMode = true
+        )
+
+        vm.inicializarCaptura(captadorId = 3, eventoId = "EVT-FERIA-KIOSCO", isKioscoMode = true)
+        vm.onConsentimientoChange(true)
+        vm.onRutChange("111111111")
+
+        // Privacidad estricta: se marca aviso neutro sin exponer el objeto Prospecto ni permitir ver/cargar ficha
+        assertTrue(vm.uiState.value.kioscoDuplicateDetected)
+        assertNull(vm.uiState.value.duplicateProspecto)
+        assertFalse(vm.uiState.value.showDuplicateDetailDialog)
+
+        vm.abrirFichaDuplicada()
+        vm.cargarDuplicadoParaActualizar()
+        assertFalse(vm.uiState.value.showDuplicateDetailDialog)
+        assertEquals("", vm.uiState.value.nombres)
+        assertEquals("", vm.uiState.value.email)
+
+        // Postulante completa sus datos actuales y guarda
+        vm.onNombresChange("Sofía")
+        vm.onApellidosChange("Rojas")
+        vm.onComunaResidenciaChange("Viña del Mar")
+        vm.onEmailChange("sofia.nueva@duoc.cl")
+        vm.onEstablecimientoChange("Liceo Viña")
+        vm.onSedeChange("Viña del Mar")
+        vm.onNivelInteresChange(NivelInteres.ALTO)
+        vm.onPerfilMotivacionalChange(PerfilMotivacional.VOCACIONAL)
+        vm.onCarrera1Change("Ingeniería en Informática")
+
+        vm.guardar(captadorId = 3, eventoId = "EVT-FERIA-KIOSCO")
+
+        val state = vm.uiState.value
+        assertTrue(state.saveSuccess)
+        assertEquals(SyncStatus.PENDING_SYNC, state.savedSyncStatus)
+        assertEquals("Viña del Mar", state.savedSedeInteres)
+        assertEquals("Ingeniería en Informática", state.savedCarreraPrioridad1)
+        assertEquals(1, repo.saved.size)
+        assertEquals("uuid-privado-99", repo.saved.first().id)
+        assertEquals("Sofía", repo.saved.first().nombres)
+        assertEquals("sofia.nueva@duoc.cl", repo.saved.first().email)
+        assertEquals("EVT-FERIA-KIOSCO", repo.saved.first().eventoId)
+        assertEquals(SyncStatus.PENDING_SYNC, repo.saved.first().syncStatus)
+
+        // Reset limpia toda PII en memoria manteniendo isKioscoMode = true
+        vm.resetFormulario()
+        val cleared = vm.uiState.value
+        assertTrue(cleared.isKioscoMode)
+        assertEquals("", cleared.rut)
+        assertEquals("", cleared.nombres)
+        assertEquals("", cleared.apellidos)
+        assertEquals("", cleared.email)
+        assertFalse(cleared.saveSuccess)
+        assertFalse(cleared.kioscoDuplicateDetected)
+    }
 }

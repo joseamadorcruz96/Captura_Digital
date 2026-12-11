@@ -3,6 +3,7 @@ package com.therionlabs.captura_digital_v2.data.local
 import android.content.Context
 import androidx.datastore.core.DataStore
 import androidx.datastore.preferences.core.Preferences
+import androidx.datastore.preferences.core.booleanPreferencesKey
 import androidx.datastore.preferences.core.edit
 import androidx.datastore.preferences.core.emptyPreferences
 import androidx.datastore.preferences.core.intPreferencesKey
@@ -11,6 +12,7 @@ import androidx.datastore.preferences.preferencesDataStore
 import com.therionlabs.captura_digital_v2.data.model.AppMode
 import com.therionlabs.captura_digital_v2.data.model.User
 import com.therionlabs.captura_digital_v2.data.model.UserRole
+import com.therionlabs.captura_digital_v2.util.KioscoPinUtils
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.SupervisorJob
@@ -27,13 +29,17 @@ private val Context.capturaSessionDataStore: DataStore<Preferences> by preferenc
 )
 
 /**
- * Estado persistido de sesión y modo operativo de la aplicación.
+ * Estado persistido de sesión, modo operativo y configuración del Modo Kiosco.
  */
 data class PersistedSession(
     val user: User? = null,
     val token: String? = null,
     val appMode: AppMode = AppMode.LOCAL_DEMO,
-    val activeEventId: String? = null
+    val activeEventId: String? = null,
+    val isKioscoLocked: Boolean = false,
+    val kioscoPinHash: String? = null,
+    val kioscoCountdownSeconds: Int = KioscoPinUtils.DEFAULT_COUNTDOWN_SECONDS,
+    val kioscoInactivitySeconds: Int = KioscoPinUtils.DEFAULT_INACTIVITY_SECONDS
 )
 
 /**
@@ -56,10 +62,29 @@ interface SessionStorage {
     val currentActiveEventId: String?
         get() = sessionState.value.activeEventId
 
+    val isKioscoLocked: Boolean
+        get() = sessionState.value.isKioscoLocked
+
+    val currentKioscoPinHash: String?
+        get() = sessionState.value.kioscoPinHash
+
+    val currentKioscoCountdownSeconds: Int
+        get() = sessionState.value.kioscoCountdownSeconds
+
+    val currentKioscoInactivitySeconds: Int
+        get() = sessionState.value.kioscoInactivitySeconds
+
     suspend fun saveUserSession(user: User, token: String?)
     suspend fun clearUserSession()
     suspend fun setAppMode(mode: AppMode)
     suspend fun setActiveEventId(eventId: String?)
+    suspend fun enableKioscoLock(
+        pinHash: String,
+        countdownSeconds: Int = currentKioscoCountdownSeconds,
+        inactivitySeconds: Int = currentKioscoInactivitySeconds
+    )
+    suspend fun disableKioscoLock()
+    suspend fun updateKioscoTiming(countdownSeconds: Int, inactivitySeconds: Int)
 }
 
 /**
@@ -69,7 +94,11 @@ class InMemorySessionStorage(
     defaultAppMode: AppMode = AppMode.LOCAL_DEMO,
     initialUser: User? = null,
     initialToken: String? = null,
-    initialActiveEventId: String? = null
+    initialActiveEventId: String? = null,
+    initialKioscoLocked: Boolean = false,
+    initialKioscoPinHash: String? = null,
+    initialKioscoCountdownSeconds: Int = KioscoPinUtils.DEFAULT_COUNTDOWN_SECONDS,
+    initialKioscoInactivitySeconds: Int = KioscoPinUtils.DEFAULT_INACTIVITY_SECONDS
 ) : SessionStorage {
 
     private val _sessionState = MutableStateFlow(
@@ -77,7 +106,11 @@ class InMemorySessionStorage(
             user = initialUser,
             token = initialToken,
             appMode = defaultAppMode,
-            activeEventId = initialActiveEventId
+            activeEventId = initialActiveEventId,
+            isKioscoLocked = initialKioscoLocked,
+            kioscoPinHash = initialKioscoPinHash,
+            kioscoCountdownSeconds = KioscoPinUtils.normalizeCountdownSeconds(initialKioscoCountdownSeconds),
+            kioscoInactivitySeconds = KioscoPinUtils.normalizeInactivitySeconds(initialKioscoInactivitySeconds)
         )
     )
     override val sessionState: StateFlow<PersistedSession> = _sessionState.asStateFlow()
@@ -90,7 +123,12 @@ class InMemorySessionStorage(
     }
 
     override suspend fun clearUserSession() {
-        _sessionState.value = _sessionState.value.copy(user = null, token = null)
+        _sessionState.value = _sessionState.value.copy(
+            user = null,
+            token = null,
+            isKioscoLocked = false,
+            kioscoPinHash = null
+        )
     }
 
     override suspend fun setAppMode(mode: AppMode) {
@@ -99,6 +137,33 @@ class InMemorySessionStorage(
 
     override suspend fun setActiveEventId(eventId: String?) {
         _sessionState.value = _sessionState.value.copy(activeEventId = eventId)
+    }
+
+    override suspend fun enableKioscoLock(
+        pinHash: String,
+        countdownSeconds: Int,
+        inactivitySeconds: Int
+    ) {
+        _sessionState.value = _sessionState.value.copy(
+            isKioscoLocked = true,
+            kioscoPinHash = pinHash,
+            kioscoCountdownSeconds = KioscoPinUtils.normalizeCountdownSeconds(countdownSeconds),
+            kioscoInactivitySeconds = KioscoPinUtils.normalizeInactivitySeconds(inactivitySeconds)
+        )
+    }
+
+    override suspend fun disableKioscoLock() {
+        _sessionState.value = _sessionState.value.copy(
+            isKioscoLocked = false,
+            kioscoPinHash = null
+        )
+    }
+
+    override suspend fun updateKioscoTiming(countdownSeconds: Int, inactivitySeconds: Int) {
+        _sessionState.value = _sessionState.value.copy(
+            kioscoCountdownSeconds = KioscoPinUtils.normalizeCountdownSeconds(countdownSeconds),
+            kioscoInactivitySeconds = KioscoPinUtils.normalizeInactivitySeconds(inactivitySeconds)
+        )
     }
 }
 
@@ -163,13 +228,20 @@ class DataStoreSessionStorage(
     }
 
     override suspend fun clearUserSession() {
-        _sessionState.value = _sessionState.value.copy(user = null, token = null)
+        _sessionState.value = _sessionState.value.copy(
+            user = null,
+            token = null,
+            isKioscoLocked = false,
+            kioscoPinHash = null
+        )
         dataStore.edit { prefs ->
             prefs.remove(KEY_USER_ID)
             prefs.remove(KEY_USER_NAME)
             prefs.remove(KEY_USER_EMAIL)
             prefs.remove(KEY_USER_ROLE)
             prefs.remove(KEY_TOKEN)
+            prefs.remove(KEY_KIOSCO_LOCKED)
+            prefs.remove(KEY_KIOSCO_PIN_HASH)
         }
     }
 
@@ -188,6 +260,51 @@ class DataStoreSessionStorage(
             } else {
                 prefs[KEY_ACTIVE_EVENT_ID] = eventId
             }
+        }
+    }
+
+    override suspend fun enableKioscoLock(
+        pinHash: String,
+        countdownSeconds: Int,
+        inactivitySeconds: Int
+    ) {
+        val normalizedCountdown = KioscoPinUtils.normalizeCountdownSeconds(countdownSeconds)
+        val normalizedInactivity = KioscoPinUtils.normalizeInactivitySeconds(inactivitySeconds)
+        _sessionState.value = _sessionState.value.copy(
+            isKioscoLocked = true,
+            kioscoPinHash = pinHash,
+            kioscoCountdownSeconds = normalizedCountdown,
+            kioscoInactivitySeconds = normalizedInactivity
+        )
+        dataStore.edit { prefs ->
+            prefs[KEY_KIOSCO_LOCKED] = true
+            prefs[KEY_KIOSCO_PIN_HASH] = pinHash
+            prefs[KEY_KIOSCO_COUNTDOWN] = normalizedCountdown
+            prefs[KEY_KIOSCO_INACTIVITY] = normalizedInactivity
+        }
+    }
+
+    override suspend fun disableKioscoLock() {
+        _sessionState.value = _sessionState.value.copy(
+            isKioscoLocked = false,
+            kioscoPinHash = null
+        )
+        dataStore.edit { prefs ->
+            prefs[KEY_KIOSCO_LOCKED] = false
+            prefs.remove(KEY_KIOSCO_PIN_HASH)
+        }
+    }
+
+    override suspend fun updateKioscoTiming(countdownSeconds: Int, inactivitySeconds: Int) {
+        val normalizedCountdown = KioscoPinUtils.normalizeCountdownSeconds(countdownSeconds)
+        val normalizedInactivity = KioscoPinUtils.normalizeInactivitySeconds(inactivitySeconds)
+        _sessionState.value = _sessionState.value.copy(
+            kioscoCountdownSeconds = normalizedCountdown,
+            kioscoInactivitySeconds = normalizedInactivity
+        )
+        dataStore.edit { prefs ->
+            prefs[KEY_KIOSCO_COUNTDOWN] = normalizedCountdown
+            prefs[KEY_KIOSCO_INACTIVITY] = normalizedInactivity
         }
     }
 
@@ -211,11 +328,23 @@ class DataStoreSessionStorage(
 
         val token = if (user != null) this[KEY_TOKEN] else null
         val activeEventId = this[KEY_ACTIVE_EVENT_ID]
+        val isKioscoLocked = if (user != null) (this[KEY_KIOSCO_LOCKED] ?: false) else false
+        val kioscoPinHash = if (user != null) this[KEY_KIOSCO_PIN_HASH] else null
+        val countdownSeconds = KioscoPinUtils.normalizeCountdownSeconds(
+            this[KEY_KIOSCO_COUNTDOWN] ?: KioscoPinUtils.DEFAULT_COUNTDOWN_SECONDS
+        )
+        val inactivitySeconds = KioscoPinUtils.normalizeInactivitySeconds(
+            this[KEY_KIOSCO_INACTIVITY] ?: KioscoPinUtils.DEFAULT_INACTIVITY_SECONDS
+        )
         return PersistedSession(
             user = user,
             token = token,
             appMode = mode,
-            activeEventId = activeEventId
+            activeEventId = activeEventId,
+            isKioscoLocked = isKioscoLocked,
+            kioscoPinHash = kioscoPinHash,
+            kioscoCountdownSeconds = countdownSeconds,
+            kioscoInactivitySeconds = inactivitySeconds
         )
     }
 
@@ -227,6 +356,10 @@ class DataStoreSessionStorage(
         private val KEY_TOKEN = stringPreferencesKey("session_token")
         private val KEY_APP_MODE = stringPreferencesKey("app_mode")
         private val KEY_ACTIVE_EVENT_ID = stringPreferencesKey("active_event_id")
+        private val KEY_KIOSCO_LOCKED = booleanPreferencesKey("kiosco_locked")
+        private val KEY_KIOSCO_PIN_HASH = stringPreferencesKey("kiosco_pin_hash")
+        private val KEY_KIOSCO_COUNTDOWN = intPreferencesKey("kiosco_countdown_seconds")
+        private val KEY_KIOSCO_INACTIVITY = intPreferencesKey("kiosco_inactivity_seconds")
 
         fun create(
             context: Context,

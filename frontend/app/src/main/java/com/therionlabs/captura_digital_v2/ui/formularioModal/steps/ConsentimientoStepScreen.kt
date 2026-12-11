@@ -37,7 +37,8 @@ fun ConsentimientoStepScreen(
     firmaDigitalBase64: String? = null,
     firmaTimestampEpoch: Long? = null,
     firmaError: String? = null,
-    onFirmaChange: (String?) -> Unit = {}
+    onFirmaChange: (String?) -> Unit = {},
+    isKioscoMode: Boolean = false
 ) {
     DuocCard(
         modifier = modifier.fillMaxWidth(),
@@ -45,14 +46,18 @@ fun ConsentimientoStepScreen(
         elevation = 2.dp
     ) {
         Text(
-            text = "1. Consentimiento Legal",
+            text = if (isKioscoMode) "1. Tu Consentimiento" else "1. Consentimiento Legal",
             style = MaterialTheme.typography.titleMedium,
             fontWeight = FontWeight.Bold,
             color = MaterialTheme.colorScheme.primary
         )
         Spacer(Modifier.height(6.dp))
         Text(
-            text = "Antes de capturar los datos del postulante, confirma su autorización expresa para fines de contacto y admisión.",
+            text = if (isKioscoMode) {
+                "Antes de comenzar, necesitamos tu autorización expresa para enviarte información oficial de admisión, becas y carreras de Duoc UC."
+            } else {
+                "Antes de capturar los datos del postulante, confirma su autorización expresa para fines de contacto y admisión."
+            },
             style = MaterialTheme.typography.bodySmall,
             color = MaterialTheme.colorScheme.onSurfaceVariant
         )
